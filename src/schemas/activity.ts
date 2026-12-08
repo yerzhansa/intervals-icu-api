@@ -54,3 +54,17 @@ export type Activity = CamelCaseKeys<ActivityWire>;
 
 export const decodeActivity = (data: unknown) => decode(ActivitySchema, data);
 export const decodeActivities = (data: unknown) => decodeArray(ActivitySchema, data);
+
+const UploadedActivityIdSchema = v.looseObject({
+  id: v.string(),
+  icu_athlete_id: v.nullish(v.string()),
+});
+
+/** Body of `POST /athlete/{id}/activities`. Multisport files yield several `activities`. */
+export const ActivityUploadResponseSchema = v.looseObject({
+  id: v.string(),
+  icu_athlete_id: v.nullish(v.string()),
+  activities: v.nullish(v.array(UploadedActivityIdSchema), []),
+});
+
+export type ActivityUploadResponseWire = v.InferOutput<typeof ActivityUploadResponseSchema>;

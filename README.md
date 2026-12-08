@@ -91,7 +91,7 @@ if (result.ok) {
   // result.error.kind narrows the error type
   switch (result.error.kind) {
     case "Unauthorized": // 401 — bad API key
-    case "Forbidden": // 403
+    case "Forbidden": // 403 — result.error.requiredScope names the OAuth scope, when known
     case "NotFound": // 404
     case "RateLimit": // 429 — result.error.retryAfterMs
     case "Validation": // response didn't match schema — result.error.issues
@@ -144,7 +144,31 @@ client.activities.downloadFitFile(activityId); // → ArrayBuffer
 client.activities.downloadGpxFile(activityId); // → ArrayBuffer
 client.activities.downloadFile(activityId); // → ArrayBuffer (original file)
 client.activities.exportCsv({ oldest: "2026-01-01" }); // → string
+client.activities.upload({ file, filename: "ride.fit" }); // POST /athlete/{id}/activities
 ```
+
+Upload a `.fit`, `.tcx` or `.gpx` file (optionally `.gz`), or a `.zip` of them:
+
+```typescript
+const upload = await client.activities.upload({
+  file: fitBytes, // Blob, ArrayBuffer or Uint8Array
+  filename: "ride.fit", // the extension picks the server's parser
+  name: "Sweet spot 3x12",
+  externalId: "enduragent:0193a5e2-7c1b-7000-8000-000000000001",
+  pairedEventId: 4242, // calendar workout to pair with
+});
+
+if (upload.ok) {
+  console.log(
+    upload.value.activities.map((a) => a.id),
+    upload.value.created,
+  );
+} else if (upload.error.kind === "Forbidden") {
+  // An OAuth token without upload.error.requiredScope ("ACTIVITY:WRITE"): ask the user to sign in again.
+}
+```
+
+Intervals.icu dedupes uploads by file hash, so `upload()` retries like an idempotent call. `created` is `false` when the file already existed when the call finished, which includes a retry whose first attempt landed. Reconcile on `externalId`, not on `created`. An unsupported filename fails locally with a `Validation` error and sends no request.
 
 Athlete curve-set `activities` maps contain compact `AthleteCurveActivity` summaries, not full `Activity` objects. Live responses can omit `type` even when the request has a type filter, so treat that field as optional and retain the request filter as provenance.
 

@@ -64,6 +64,8 @@ export {
   ActivitiesResource,
   type ActivityIntervals,
   type ActivityIntervalsWire,
+  type ActivityUploadInput,
+  type ActivityUpload,
 } from "./resources/activities.js";
 export {
   ActivityAnalyticsResource,
@@ -105,8 +107,10 @@ export { GearResource } from "./resources/gear.js";
 export { AthleteSchema, type Athlete, type AthleteWire, decodeAthlete } from "./schemas/athlete.js";
 export {
   ActivitySchema,
+  ActivityUploadResponseSchema,
   type Activity,
   type ActivityWire,
+  type ActivityUploadResponseWire,
   decodeActivity,
   decodeActivities,
 } from "./schemas/activity.js";

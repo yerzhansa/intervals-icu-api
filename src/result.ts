@@ -2,7 +2,13 @@ export type Result<T, E = ApiError> = { ok: true; value: T } | { ok: false; erro
 
 export type ApiError =
   | { kind: "Unauthorized"; status: 401; body: unknown }
-  | { kind: "Forbidden"; status: 403; body: unknown }
+  | {
+      kind: "Forbidden";
+      status: 403;
+      body: unknown;
+      /** OAuth scope the operation needs. A bearer token without it gets this 403. */
+      requiredScope?: string;
+    }
   | { kind: "NotFound"; status: 404; body: unknown }
   | { kind: "RateLimit"; status: 429; retryAfterMs: number; body: unknown }
   | { kind: "Validation"; issues: ValidationIssue[] }

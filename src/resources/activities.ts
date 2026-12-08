@@ -12,20 +12,93 @@ import type {
 } from "../download.js";
 import type { components } from "../generated/schema.js";
 import { encodePathSegment } from "../path.js";
-import { ok, type Result } from "../result.js";
-import { ActivitySchema, type Activity } from "../schemas/activity.js";
+import { err, ok, type Result, type ValidationIssue } from "../result.js";
+import {
+  ActivitySchema,
+  ActivityUploadResponseSchema,
+  type Activity,
+  type ActivityUploadResponseWire,
+} from "../schemas/activity.js";
 import {
   ActivityStreamSchema,
   type ActivityStream,
   type GetStreamsOptions,
 } from "../schemas/activity-stream.js";
-import type { CamelCaseKeys } from "../transform.js";
+import { camelCaseKeys, type CamelCaseKeys } from "../transform.js";
 import { ActivityAnalyticsResource } from "./activity-analytics.js";
 
 export type ActivityIntervalsWire = components["schemas"]["IntervalsDTO"];
 export type ActivityIntervals = CamelCaseKeys<ActivityIntervalsWire>;
 
+export interface ActivityUploadInput {
+  file: Blob | ArrayBuffer | Uint8Array;
+  /** Intervals.icu picks the parser from the extension: `.fit`, `.tcx` or `.gpx`, optionally `.gz`, or `.zip`. */
+  filename: string;
+  name?: string;
+  description?: string;
+  deviceName?: string;
+  /** Your system's id for the activity, e.g. `enduragent:<uuidv7>`. */
+  externalId?: string;
+  /** Calendar workout event to pair the activity with. */
+  pairedEventId?: number;
+}
+
+export type ActivityUpload = CamelCaseKeys<ActivityUploadResponseWire> & {
+  /** `true` on HTTP 201. `false` means the file already existed when the call finished. */
+  created: boolean;
+};
+
+const UPLOAD_PATH = "/athlete/{id}/activities";
+const UPLOAD_SCOPE = "ACTIVITY:WRITE";
+const UPLOAD_FILENAME = /\.(?:(?:fit|tcx|gpx)(?:\.gz)?|zip)$/i;
+const INT32_MAX = 2_147_483_647;
+
 export class ActivitiesResource extends ActivityAnalyticsResource {
+  /**
+   * Upload an activity file. Intervals.icu dedupes by file hash, so this retries like an
+   * idempotent call; a retried upload whose first attempt landed returns `created: false`.
+   * Reconcile on `externalId`, not `created`. A 403 carries `requiredScope: "ACTIVITY:WRITE"`.
+   */
+  async upload(input: ActivityUploadInput): Promise<Result<ActivityUpload>> {
+    const issues = uploadInputIssues(input);
+    if (issues.length > 0) return this.http.rejectValidation("POST", UPLOAD_PATH, issues);
+
+    const file =
+      input.file instanceof Blob
+        ? input.file
+        : new Blob([input.file instanceof ArrayBuffer ? input.file : new Uint8Array(input.file)]);
+    const result = await this.http.request(
+      `/api/v1/athlete/${encodePathSegment(this.athleteId)}/activities`,
+      {
+        method: "POST",
+        hookPath: UPLOAD_PATH,
+        retry: "idempotent",
+        query: {
+          name: input.name,
+          description: input.description,
+          device_name: input.deviceName,
+          external_id: input.externalId,
+          paired_event_id: input.pairedEventId,
+        },
+        bodyFactory: () => {
+          const form = new FormData();
+          form.append("file", file, input.filename);
+          return form;
+        },
+        schema: ActivityUploadResponseSchema,
+      },
+    );
+    if (!result.ok) {
+      return result.error.kind === "Forbidden"
+        ? err({ ...result.error, requiredScope: UPLOAD_SCOPE })
+        : result;
+    }
+    return ok({
+      ...camelCaseKeys(result.value.data),
+      created: result.value.response.status === 201,
+    });
+  }
+
   async list(query: {
     oldest: string;
     newest?: string;
@@ -185,6 +258,45 @@ export class ActivitiesResource extends ActivityAnalyticsResource {
     if (!result.ok) return result;
     return { ok: true, value: new TextDecoder().decode(result.value) };
   }
+}
+
+function uploadInputIssues(input: ActivityUploadInput): ValidationIssue[] {
+  const issues: ValidationIssue[] = [];
+  if (
+    !(
+      input.file instanceof Blob ||
+      input.file instanceof ArrayBuffer ||
+      input.file instanceof Uint8Array
+    )
+  ) {
+    issues.push({
+      path: "file",
+      message: "Upload file must be binary data",
+      expected: "Blob, ArrayBuffer or Uint8Array",
+      received: typeof input.file,
+    });
+  }
+  if (typeof input.filename !== "string" || !UPLOAD_FILENAME.test(input.filename)) {
+    issues.push({
+      path: "filename",
+      message: "Upload filename must name a supported activity file",
+      expected: ".fit, .tcx or .gpx (optionally .gz), or .zip",
+      received: input.filename,
+    });
+  }
+  const eventId = input.pairedEventId;
+  if (
+    eventId !== undefined &&
+    !(Number.isInteger(eventId) && eventId > 0 && eventId <= INT32_MAX)
+  ) {
+    issues.push({
+      path: "pairedEventId",
+      message: "Paired event id must be a positive int32",
+      expected: "integer between 1 and 2147483647",
+      received: eventId,
+    });
+  }
+  return issues;
 }
 
 function withSensorQuery(
