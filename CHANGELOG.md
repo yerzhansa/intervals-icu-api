@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `activities.upload()` uploads `.fit`, `.tcx` and `.gpx` files (optionally `.gz`, or `.zip`) as multipart form data, with `name`, `description`, `deviceName`, `externalId` and `pairedEventId`. It returns typed camelCase ids and `created` (HTTP 201 vs a duplicate 200).
+- The `Forbidden` error has an optional `requiredScope`. `activities.upload()` sets it to `ACTIVITY:WRITE`.
+
 ## 0.3.1
 
 ### Fixed
